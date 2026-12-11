@@ -1,0 +1,67 @@
+The first question anyone asks before running a model on their own machine is simple: will it fit? The answer is simpler than it looks, because a model is just a pile of numbers.
+
+## A model's size is a multiplication
+
+Every parameter is one number, and the number format decides how many bytes each one takes. **FP32** uses 4 bytes per number, **FP16** uses 2. So a model's weights need:
+
+```
+parameters × bytes per parameter
+```
+
+An 8-billion-parameter model in FP16 needs `8 billion × 2 bytes ≈ 16 GB`, just for its weights. And to run, those weights have to sit in memory the processor can read quickly: a graphics card's **VRAM**, or the shared **unified memory** of a laptop chip.
+
+## From one layer to a whole model
+
+It helps to see the jump in scale:
+
+1. **One small layer:** 64 neurons × 784 inputs = 50,176 weights. At 4 bytes each, that's about **200 KB**.
+2. **Llama 3.1 8B:** 8.03 billion parameters × 2 bytes = **16.06 GB** in FP16.
+3. **Llama 3.1 70B:** 70.6 billion × 2 bytes = **141 GB**. That doesn't fit on any single consumer graphics card.
+
+A typical 16 GB laptop can spare roughly 11 GB for a model once the operating system and your apps have taken their share. So even the 8B model doesn't fit in FP16.
+
+You can check the numbers yourself:
+
+```python
+def weights_gb(params_billions, bytes_per_param):
+    return params_billions * bytes_per_param   # billions × bytes = GB
+
+for name, params in [("3B", 3.21), ("8B", 8.03), ("70B", 70.6)]:
+    print(name, "FP32:", round(weights_gb(params, 4), 1), "GB  FP16:", round(weights_gb(params, 2), 1), "GB")
+```
+
+## Shrinking it: quantization
+
+So how does an 8B model end up running on that laptop anyway? By storing each weight with fewer bits.
+
+**Quantization** replaces each weight with a small integer, for example one of 16 levels for 4 bits, plus one shared **scale** for a block of weights. Reading a weight back is just `integer × scale`, which lands close to the original. 8-bit is nearly lossless, 4-bit usually loses little quality, and below 4 bits the errors start to show.
+
+Here's the whole thing on eight real-looking weights:
+
+`0.82, −0.31, 0.05, −0.97, 0.44, 0.18, −0.62, 0.71`
+
+1. 4 bits allow the integers −7 to 7. The largest weight is 0.97, so the scale is `0.97 ÷ 7 ≈ 0.1386`.
+2. Divide and round: `0.82 ÷ 0.1386 = 5.92`, stored as **6**. All eight become `6, −2, 0, −7, 3, 1, −4, 5`.
+3. Read back: `6 × 0.1386 = 0.831`, close to 0.82. The average error is about **0.03**. At 8 bits it's 0.002, and at 2 bits it's 0.22.
+
+```python
+weights = [0.82, -0.31, 0.05, -0.97, 0.44, 0.18, -0.62, 0.71]
+for bits in [8, 4, 2]:
+    top = 2 ** bits // 2 - 1                  # e.g. 4 bits → integers −7..7
+    scale = max(abs(w) for w in weights) / top
+    stored = [round(w / scale) for w in weights]
+    error = sum(abs(w - q * scale) for w, q in zip(weights, stored)) / len(weights)
+    print(bits, "bits:", stored, "average error", round(error, 3))
+```
+
+Fewer bits give smaller integers and a bigger average error. That's the whole trade.
+
+## What it means on disk
+
+Local models usually come as **GGUF** files, in formats such as **Q8_0** (about 8.5 bits per weight, counting the scales) and **Q4_K_M** (about 4.9). Llama 3.1 8B at Q4_K_M is about **4.9 GB** instead of 16, comfortably inside that 11 GB budget.
+
+So the answer to "will it fit?" is one multiplication, and the answer to "how do I make it fit?" is a rounding step with a shared scale.
+
+---
+
+This post comes from [8 Frames](https://8frames-swart.vercel.app), my free course that goes from one neuron to your own offline LLM. The lessons it's built from, [Memory math](https://8frames-swart.vercel.app/learn/cost/memory-math) and [Number formats and quantization](https://8frames-swart.vercel.app/learn/cost/quantization), add a live widget and a few checks to try it yourself.

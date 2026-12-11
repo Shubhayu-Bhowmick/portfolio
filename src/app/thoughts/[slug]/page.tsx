@@ -1,86 +1,94 @@
-import fs from "fs/promises";
-import path from "path";
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { MDXRemote } from "next-mdx-remote/rsc";
-import { ArrowLeft } from "lucide-react";
-import Link from "next/link";
-import Image, { ImageProps } from "next/image";
-import { MDXComponents } from "mdx/types";
+import type { MDXComponents } from "mdx/types";
+import { SiteHeader } from "@/components/site-header";
+import { Row } from "@/components/row";
+import { formatDate, posts } from "@/content/blogs/blogs";
 
-// Custom components for MDX
 const components: MDXComponents = {
-  h1: (props) => <h1 className="mb-4 text-3xl font-bold" {...props} />,
-  h2: (props) => <h2 className="mb-3 mt-8 text-2xl font-semibold" {...props} />,
-  h3: (props) => <h3 className="mb-3 mt-6 text-xl font-semibold" {...props} />,
-  p: (props) => <p className="mb-4 text-gray-600 leading-relaxed" {...props} />,
-  ul: (props) => (
-    <ul className="mb-4 list-disc pl-6 text-gray-600" {...props} />
-  ),
-  li: (props) => <li className="mb-2" {...props} />,
-  code: (props) => (
-    <code
-      className="rounded bg-gray-100 px-1 py-0.5 font-mono text-sm text-gray-800"
-      {...props}
-    />
-  ),
+  h1: (props) => <h2 className="mt-14 mb-4 text-[30px] leading-tight font-medium tracking-[-0.02em]" {...props} />,
+  h2: (props) => <h2 className="mt-14 mb-4 text-[30px] leading-tight font-medium tracking-[-0.02em]" {...props} />,
+  h3: (props) => <h3 className="mt-10 mb-3 text-[22px] leading-snug font-medium" {...props} />,
+  p: (props) => <p className="mb-5 text-[18px] leading-[1.7] text-soft" {...props} />,
+  a: (props) => <a className="text-light underline decoration-light/40 underline-offset-4 hover:decoration-light" {...props} />,
+  strong: (props) => <strong className="font-semibold text-light" {...props} />,
+  ul: (props) => <ul className="mb-6 list-disc space-y-2 pl-6 text-[18px] leading-[1.65] text-soft marker:text-dim" {...props} />,
+  ol: (props) => <ol className="mb-6 list-decimal space-y-2 pl-6 text-[18px] leading-[1.65] text-soft marker:text-dim" {...props} />,
+  hr: () => <hr className="my-12 border-rule" />,
+  blockquote: (props) => <blockquote className="mb-6 border-l border-light/30 pl-5 text-soft italic" {...props} />,
   pre: (props) => (
     <pre
-      className="mb-4 overflow-x-auto rounded-lg bg-gray-100 p-4 font-mono text-sm"
+      className="mb-6 overflow-x-auto rounded-xl bg-night-raised p-5 font-mono text-[14px] leading-[1.6] text-soft [&>code]:bg-transparent [&>code]:p-0"
       {...props}
     />
   ),
-  Image: (props: ImageProps) => (
-    <Image
-      {...props}
-      className="my-8 rounded-lg"
-      alt={props.alt || "Blog post image"}
-    />
-  ),
+  code: (props) => <code className="rounded bg-night-raised px-1.5 py-0.5 font-mono text-[0.88em] text-light" {...props} />,
 };
 
-async function getPostContent(slug: string): Promise<string | null> {
-  const filePath = path.join(process.cwd(), "src/content/blogs", `${slug}.mdx`);
+export function generateStaticParams() {
+  return posts.map((post) => ({ slug: post.slug }));
+}
+
+export const dynamicParams = false;
+
+export async function generateMetadata({ params }: PageProps<"/thoughts/[slug]">): Promise<Metadata> {
+  const { slug } = await params;
+  const post = posts.find((p) => p.slug === slug);
+  if (!post) return {};
+  return {
+    title: post.title,
+    description: post.excerpt,
+    alternates: { canonical: `/thoughts/${post.slug}` },
+    openGraph: { type: "article", title: post.title, description: post.excerpt, publishedTime: post.date },
+  };
+}
+
+async function readPost(slug: string) {
   try {
-    const content = await fs.readFile(filePath, "utf8");
-    return content;
-  } catch (error) {
-    console.error("Error reading MDX file:", error);
+    const source = await fs.readFile(path.join(process.cwd(), "src/content/blogs", `${slug}.mdx`), "utf8");
+    // The page shows the title itself, so a leading "# Title" line in the file is dropped.
+    return source.replace(/^\s*#\s+[^\n]*\n/, "");
+  } catch {
     return null;
   }
 }
 
-interface PageProps {
-  params: {
-    slug: string;
-  };
-}
-
-export default async function BlogPostPage({ params }: PageProps) {
-  const { slug } = params;
-
-  const content = await getPostContent(slug);
-
-  if (!content) {
-    notFound();
-  }
+export default async function PostPage({ params }: PageProps<"/thoughts/[slug]">) {
+  const { slug } = await params;
+  const post = posts.find((p) => p.slug === slug);
+  const source = post ? await readPost(post.slug) : null;
+  if (!post || source === null) notFound();
 
   return (
-    <div className="min-h-screen bg-white">
-      <div className="mx-auto max-w-3xl px-4 py-12">
-        {/* Back Navigation */}
-        <Link
-          href="/thoughts"
-          className="mb-8 inline-flex items-center text-sm text-gray-600 hover:text-gray-900"
+    <>
+      <SiteHeader />
+      <main>
+        <Row
+          rail={
+            <div className="flex flex-col gap-3 text-[15px]">
+              <Link href="/thoughts" className="hover:opacity-70">
+                All writing
+              </Link>
+              <span className="text-dim">
+                {formatDate(post.date)}
+                {post.from ? `, from ${post.from}` : ""}
+              </span>
+            </div>
+          }
+          mainClassName="lg:pb-24"
         >
-          <ArrowLeft className="mr-2 h-4 w-4" />
-          Back to all posts
-        </Link>
-
-        {/* MDX Content */}
-        <article className="prose prose-gray max-w-none">
-          <MDXRemote source={content} components={components} />
-        </article>
-      </div>
-    </div>
+          <article className="max-w-[720px]">
+            <h1 className="mb-10 text-[clamp(34px,4vw,56px)] leading-[1.04] font-medium tracking-[-0.035em] text-balance">
+              {post.title}
+            </h1>
+            <MDXRemote source={source} components={components} options={{ blockJS: true }} />
+          </article>
+        </Row>
+      </main>
+    </>
   );
 }

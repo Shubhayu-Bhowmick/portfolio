@@ -1,0 +1,54 @@
+You change a prompt, try it on a couple of questions, and the answers look better. Isn't that enough to keep the change?
+
+It isn't, and the reason is worth understanding, because it's behind most of the LLM systems that slowly get worse while everyone thinks they're improving.
+
+## A small change touches every question
+
+LLM systems are sensitive. A small edit to a system prompt changes the context for **every** question, not just the one you were trying to fix. Checking a few favourite examples by eye, often called a "vibe check", misses the questions that got worse.
+
+Here's what that looks like in practice. The example is Clause, a small assistant that answers questions about a contract:
+
+1. Clause's answers felt long, so a line was added to the system prompt: "Be concise."
+2. The three answers checked by hand were shorter and still correct. It looked like an improvement.
+3. Scored on all 10 eval questions, accuracy dropped from **9 to 7**. Two answers now skipped the citation, and one said "30 days" without "written notice".
+4. The change was reverted. "Be concise, but always cite clauses" scored 9 again, with shorter answers.
+
+```python
+before = [True, True, True, True, True, True, True, True, False, True]
+after  = [True, True, True, False, True, True, False, True, False, True]
+looked_at = [0, 1, 2]                      # the three questions checked by hand
+print("by eye:", all(after[i] for i in looked_at))
+print("measured:", sum(before), "->", sum(after), "out of", len(before))
+```
+
+By eye the change passes. Measured, accuracy falls from 9 to 7.
+
+## Baselines and regressions
+
+The fix is to measure against fixed examples with known answers before deciding, every time. Two ideas make that a habit:
+
+- The **baseline** is the score of the version you have now. A new version has to beat it on the same questions.
+- A **regression** is a question the baseline got right and the new version gets wrong. You list every one, even when the total goes up.
+
+A higher total with a regression can still be worse for the person who asks that particular question. So each regression gets a look before you ship.
+
+## Reading a result honestly
+
+Here's a real comparison, again from Clause:
+
+1. **A, the model alone:** 4 of 10. It invents payment terms and IP ownership.
+2. **B, with retrieval:** 9 of 10. A clear improvement in total.
+3. **The regression:** question 8. A said "kept secret" (pass); B said "keep it confidential" (fail).
+4. **The diagnosis:** B's answer is correct. The grader was too strict. After it accepts "confidential", B scores 10 of 10 with no regressions, and B becomes the new baseline.
+
+That last step matters. Each accepted version becomes the bar the next change has to clear, so the system can only move forward on purpose.
+
+A quick test: version A got questions 1, 2 and 5 right. Version B got 1, 3, 4 and 5 right. B's total is higher, but question 2 was right in A and wrong in B. That's the regression to look at before shipping B.
+
+## The rule
+
+Don't keep a change because the answers you looked at improved. Score it on the fixed set, compare it with the baseline, and explain every regression. It's the same idea behind [Model Canary](https://model-canary.vercel.app), which does this for hosted models on a schedule.
+
+---
+
+This post comes from [8 Frames](https://8frames-swart.vercel.app), my free course that goes from one neuron to your own offline LLM. It's built from two lessons, [When "better" is worse](https://8frames-swart.vercel.app/learn/measurement/better-is-worse) and [Baselines and regression tests](https://8frames-swart.vercel.app/learn/measurement/baselines-regressions), which end in a code lab where you build the eval harness yourself.
