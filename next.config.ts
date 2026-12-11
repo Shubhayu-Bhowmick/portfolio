@@ -1,27 +1,15 @@
-import createMDX from '@next/mdx'
+import type { NextConfig } from "next";
 
-const withMDX = createMDX({
-  extension: /\.mdx?$/,
-  options: {
-    remarkPlugins: [],
-    rehypePlugins: [],
-    // If you use `MDXProvider`, uncomment the following line.
-    // providerImportSource: "@mdx-js/react",
-  },
-})
-
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  // Configure pageExtensions to include md and mdx
-  pageExtensions: ['ts', 'tsx', 'js', 'jsx', 'md', 'mdx'],
-  // Optionally, add any other Next.js config below
+const nextConfig: NextConfig = {
   reactStrictMode: true,
-  eslint: {
-    ignoreDuringBuilds: true,
+  // The old site had separate pages for these; everything now lives on the home page.
+  async redirects() {
+    return [
+      { source: "/projects", destination: "/#work", permanent: true },
+      { source: "/projects/:id", destination: "/#work", permanent: true },
+      { source: "/contact", destination: "/#contact", permanent: true },
+    ];
   },
-  typescript: {
-    ignoreBuildErrors: true,
-  },
-}
+};
 
-export default withMDX(nextConfig)
+export default nextConfig;
